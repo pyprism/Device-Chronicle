@@ -1,0 +1,178 @@
+name: Client packages
+
+# Publishing a release builds the client for every system and attaches:
+#   Linux    .deb and .rpm (amd64, arm64) for the app, and for a headless agent
+#            package (device-chronicle-agent) for machines without a screen; plus a
+#            portable .tar.gz
+#   macOS    .dmg (Apple silicon and Intel), plus a portable .zip
+#   Windows  setup .exe, plus a portable .zip
+# The release tag is the version the agent and the app show: v2.1.0 shows 2.1.0.
+on:
+  release:
+    types: [published] # "created" does not fire for releases that were drafts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, host: linux, arch: linux_gcc_64, label: linux-x86_64, tools: '' }
+          - { os: ubuntu-24.04-arm, host: linux_arm64, arch: linux_gcc_arm64, label: linux-arm64, tools: '' }
+          - { os: windows-2022, host: windows, arch: win64_msvc2022_64, label: windows-x86_64, tools: tools_ifw }
+          - { os: macos-15, host: mac, arch: clang_64, label: macos-universal, tools: '' }
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Work out the version
+        id: version
+        shell: bash
+        run: |
+          # A manual run has no tag and builds a "dev" version.
+          version="${TAG#v}"
+          echo "version=${version:-dev}" >> "$GITHUB_OUTPUT"
+      - name: Install system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev rpm ruby
+      - name: Install fpm
+        if: runner.os == 'Linux'
+        run: sudo gem install fpm --version 1.18.0 --no-document
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          host: ${{ matrix.host }}
+          arch: ${{ matrix.arch }}
+          modules: qtwebsockets
+          tools: ${{ matrix.tools }}
+          cache: true
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Build and package
+        shell: bash
+        run: client/installer/package.sh "${{ steps.version.outputs.version }}" "${{ matrix.label }}"
+
+      - name: Check the deployed Linux programs
+        if: runner.os == 'Linux'
+        working-directory: client/build/package/packages/io.github.pyprism.chronicle/data
+        run: |
+          readelf -d bin/chronicle-agent bin/chronicle-gui | grep -E 'RPATH|RUNPATH'
+          for program in bin/chronicle-agent bin/chronicle-gui; do
+            libraries=$(env -u LD_LIBRARY_PATH ldd "$program")
+            echo "$libraries"
+            # "! command" would not stop the script, so test explicitly.
+            if grep 'not found' <<<"$libraries"; then exit 1; fi
+            # Qt and ICU must come from the package, not from the build machine.
+            if grep -E 'lib(Qt6|icu)' <<<"$libraries" | grep -v "$PWD"; then exit 1; fi
+          done
+          env -u LD_LIBRARY_PATH bin/chronicle-agent --once
+      - name: Install and check the .deb
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          dpkg-deb --info client/dist/device-chronicle_*.deb
+          dpkg-deb --contents client/dist/device-chronicle_*.deb | grep -E 'chronicle-(gui|agent)|\.desktop'
+          # Installing pulls in the declared dependencies, so a missing one fails here.
+          sudo apt-get install -y ./client/dist/device-chronicle_*.deb xvfb
+          env -u LD_LIBRARY_PATH chronicle-agent --version | grep -F "$VERSION"
+          env -u LD_LIBRARY_PATH chronicle-agent --once > /dev/null
+          xvfb-run -a env -u LD_LIBRARY_PATH chronicle-gui --version | grep -F "$VERSION"
+          libraries=$(env -u LD_LIBRARY_PATH ldd /opt/device-chronicle/bin/chronicle-gui)
+          if grep 'not found' <<<"$libraries"; then exit 1; fi
+      - name: Install and check the headless agent .deb
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          deb=$(ls client/dist/device-chronicle-agent_*.deb)
+          dpkg-deb --info "$deb"
+          # The two packages conflict, so the desktop one has to go first.
+          sudo apt-get remove -y device-chronicle
+          sudo apt-get install -y "$deb"
+          agent=/opt/device-chronicle-agent/bin/chronicle-agent
+          env -u LD_LIBRARY_PATH "$agent" --version | grep -F "$VERSION"
+          # No display libraries: the package must not carry or need Qt's GUI parts.
+          test ! -e /opt/device-chronicle-agent/lib/libQt6Widgets.so.6
+          # Every library the agent takes from the system must be owned by a declared dependency.
+          depends=$(dpkg-deb -f "$deb" Depends | tr ',' '\n' | sed -E 's/^ *//; s/[ (].*//')
+          while read -r library; do
+            owner=$(dpkg -S "$(realpath "$library")" | head -1 | cut -d: -f1)
+            echo "$library -> $owner"
+            grep -qx "$owner" <<<"$depends" || { echo "::error::$owner is needed but not in Depends"; exit 1; }
+          done < <(env -u LD_LIBRARY_PATH ldd "$agent" | awk '$3 ~ /^\// && $3 !~ /^\/opt\// { print $3 }')
+          # Set it up the way the README says, then run it as the service.
+          sudo chronicle-agentctl --set server_url=http://127.0.0.1:9 --set device_name=ci
+          sudo chronicle-agentctl --show-config | grep '"device_name": "ci"'
+          sudo chronicle-agentctl --once > /dev/null
+          sudo systemctl enable --now chronicle-agent
+          sleep 5
+          systemctl is-active chronicle-agent || { sudo journalctl -u chronicle-agent --no-pager; exit 1; }
+          sudo chronicle-agentctl --status | grep -F "$VERSION"
+          ps -o user= -C chronicle-agent | grep -x chronicle
+          sudo systemctl stop chronicle-agent
+          sudo apt-get remove -y device-chronicle-agent
+          test ! -e /opt/device-chronicle-agent
+          test -f /etc/chronicle/agent.json   # the settings are kept
+      - name: Show the service log
+        if: failure() && runner.os == 'Linux'
+        run: sudo journalctl -u chronicle-agent --no-pager || true
+      - name: Check the .rpm files
+        if: runner.os == 'Linux'
+        run: |
+          for rpm in client/dist/*.rpm; do
+            rpm -qpi "$rpm"
+            rpm -qpl "$rpm"
+            rpm -qp --requires "$rpm"
+          done
+          rpm -qpl client/dist/device-chronicle-[0-9]*.rpm | grep -E 'chronicle-(gui|agent)|\.desktop'
+          rpm -qpl client/dist/device-chronicle-agent-*.rpm | grep -E 'chronicle-agent.service|chronicle-agentctl'
+
+      - name: Check the macOS disk image
+        if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" client/dist/*.dmg
+          trap 'hdiutil detach -force "$mount"' EXIT
+          app="$mount/Device Chronicle.app"
+          test -L "$mount/Applications"
+          # Both programs must be universal, and the ad-hoc signature must still hold.
+          lipo -archs "$app/Contents/MacOS/chronicle-agent" | grep -F arm64
+          lipo -archs "$app/Contents/MacOS/chronicle-agent" | grep -F x86_64
+          codesign -v --deep --strict "$app"
+          otool -l "$app/Contents/MacOS/chronicle-agent" | grep -F '@executable_path/../Frameworks'
+          env -u DYLD_FRAMEWORK_PATH -u DYLD_LIBRARY_PATH "$app/Contents/MacOS/chronicle-agent" --version | grep -F "$VERSION"
+          env -u DYLD_FRAMEWORK_PATH -u DYLD_LIBRARY_PATH "$app/Contents/MacOS/chronicle-agent" --once > /dev/null
+
+      - name: Check the Windows installer and libraries
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: client/build/package/packages/io.github.pyprism.chronicle/data
+        run: |
+          test -f ../../../../../dist/*-setup.exe
+          # PATH contains the build Qt, so running the program would prove nothing.
+          for dll in Qt6Core Qt6Network Qt6WebSockets Qt6Widgets vcruntime140 msvcp140; do
+            test -f "bin/$dll.dll"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: client/dist/*
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" client/dist/* --clobber
