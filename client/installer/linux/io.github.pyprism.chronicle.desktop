@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Device Chronicle
+Comment=Send this machine's metrics to your Device Chronicle server
+Exec=/usr/bin/chronicle-gui
+Icon=device-chronicle
+Terminal=false
+Categories=System;Monitor;
