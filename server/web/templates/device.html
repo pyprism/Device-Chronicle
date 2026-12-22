@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Device Chronicle</title>
+    <script>try{var t=localStorage.getItem('dc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+    <link rel="stylesheet" href="/static/app.css">
+    <link rel="icon" type="image/png" href="/static/images/favicon.png">
+</head>
+<body data-device="{{ .id }}">
+<header class="topbar">
+    <a class="brand" href="/"><img src="/static/images/logo.png" alt=""> Device Chronicle</a>
+    <a class="btn small" href="/">← All devices</a>
+    <span class="spacer"></span>
+    <span id="themeSlot"></span>
+</header>
+<main class="page" id="page">
+    <div class="head">
+        <div>
+            <h1 id="name">&nbsp;</h1>
+            <div id="meta" class="meta"></div>
+        </div>
+        <span id="state" class="chip status" data-state="reconnecting"><span class="dot"></span><span id="stateText">connecting</span></span>
+        <span class="spacer"></span>
+        <div class="controls">
+            <div class="seg" id="range" role="group" aria-label="Time range">
+                <button type="button" data-range="60">1m</button>
+                <button type="button" data-range="300">5m</button>
+                <button type="button" data-range="900">15m</button>
+                <button type="button" data-range="0">All</button>
+            </div>
+            <button id="pause" class="btn" type="button" aria-pressed="false">Pause</button>
+            <button id="export" class="btn" type="button">Export</button>
+            <button id="rename" class="btn" type="button">Rename</button>
+        </div>
+    </div>
+
+    <div id="tiles" class="tiles"></div>
+
+    <div class="panels">
+        <section class="panel" id="cpuPanel"><h2>CPU</h2><div class="panel-sub" id="cpuSub"></div><div id="cpuChart" class="chart"></div></section>
+        <section class="panel" id="memoryPanel"><h2>Memory</h2><div class="panel-sub" id="memorySub"></div><div id="memoryChart" class="chart"></div></section>
+        <section class="panel" id="coresPanel" hidden><h2>CPU cores</h2><div class="panel-sub">Current load per core</div><div id="cores" class="cores"></div></section>
+        <section class="panel" id="disksPanel" hidden><h2>Disks</h2><div id="disks" class="disks"></div></section>
+        <section class="panel" id="networkPanel" hidden><h2>Network</h2><div class="panel-sub" id="networkSub"></div><div id="networkChart" class="chart"></div></section>
+        <section class="panel" id="tempPanel" hidden><h2>Temperatures</h2><div class="panel-sub" id="tempSub"></div><div id="tempChart" class="chart"></div></section>
+    </div>
+    <section class="panel wide" id="usagePanel" hidden>
+        <div class="panel-head">
+            <div><h2>Processes: CPU and memory</h2><div class="panel-sub" id="usageSub"></div></div>
+            <span class="spacer"></span>
+            <div class="seg" id="usageSort" role="group" aria-label="Sort processes">
+                <button type="button" data-sort="cpu" aria-pressed="true">CPU</button>
+                <button type="button" data-sort="memory" aria-pressed="false">Memory</button>
+            </div>
+            <button id="usageGroup" class="btn" type="button" aria-pressed="false">Group by name</button>
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Process</th><th class="r">PID</th><th class="r">CPU</th><th class="r">Memory</th><th class="r">Share of RAM</th></tr></thead>
+                <tbody id="usageRows"></tbody>
+            </table>
+        </div>
+        <div class="panel-sub" id="usageNotes"></div>
+    </section>
+    <section class="panel wide" id="ioPanel" hidden>
+        <div class="panel-head">
+            <div><h2>Disk activity by process</h2><div class="panel-sub" id="ioSub"></div></div>
+            <span class="spacer"></span>
+            <div class="seg" id="ioSort" role="group" aria-label="Sort processes">
+                <button type="button" data-sort="rate" aria-pressed="true">Rate now</button>
+                <button type="button" data-sort="total" aria-pressed="false">Total</button>
+            </div>
+            <button id="ioGroup" class="btn" type="button" aria-pressed="false">Group by name</button>
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Process</th><th class="r">PID</th><th class="r">Read/s</th><th class="r">Write/s</th><th class="r">Read total</th><th class="r">Written total</th></tr></thead>
+                <tbody id="ioRows"></tbody>
+            </table>
+        </div>
+        <div class="panel-sub" id="ioNotes"></div>
+    </section>
+    <div id="gpus" class="panels"></div>
+    <details id="unavailablePanel" class="panel" hidden><summary id="unavailableTitle">Unavailable metrics</summary><ul id="unavailable"></ul></details>
+</main>
+<script src="/static/libs/echarts.min.js"></script>
+<script src="/static/common.js"></script>
+<script src="/static/dashboard.js"></script>
+</body>
+</html>
