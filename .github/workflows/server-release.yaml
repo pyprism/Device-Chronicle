@@ -26,7 +26,7 @@ jobs:
         run: |
           version=$(printf '%s' "$TAG" | sed -E 's/^v//; s/[^0-9A-Za-z.-]//g')
           server/deploy/package.sh "${version:-dev}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: server
           path: server/dist/*
