@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs chronicle-agent as the service's user, on the service's settings file:
+#   sudo chronicle-agentctl --set server_url=http://192.168.1.20:8000 --set device_name=pi
+#   sudo chronicle-agentctl --show-config | --once | --status
+# Restart the service afterwards: sudo systemctl restart chronicle-agent
+if [ "$(id -u)" -ne 0 ]; then
+    echo "chronicle-agentctl: run it with sudo" >&2
+    exit 1
+fi
+exec runuser -u chronicle -- /opt/device-chronicle-agent/bin/chronicle-agent --config /etc/chronicle/agent.json "$@"

@@ -1,0 +1,21 @@
+[Unit]
+Description=Device Chronicle agent
+Documentation=https://github.com/pyprism/Device-Chronicle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=chronicle
+Group=chronicle
+ExecStart=/opt/device-chronicle-agent/bin/chronicle-agent --config /etc/chronicle/agent.json
+Restart=on-failure
+RestartSec=5
+
+# The agent only reads system files. It saves its settings, so /etc/chronicle stays writable.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/etc/chronicle
+
+[Install]
+WantedBy=multi-user.target
