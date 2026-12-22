@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"device-chronicle-server/utils"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"gopkg.in/natefinch/lumberjack.v2"
@@ -15,13 +16,16 @@ var (
 
 func Init() {
 	once.Do(func() {
-		writeSyncer := zapcore.AddSync(&lumberjack.Logger{
-			Filename:   "storage/logs/server.log",
-			MaxSize:    10, // megabytes
-			MaxBackups: 3,
-			MaxAge:     28,   // days
-			Compress:   true, // disabled by default
-		})
+		outputs := []zapcore.WriteSyncer{zapcore.Lock(os.Stdout)}
+		if path := utils.LogPath(); path != "" {
+			outputs = append(outputs, zapcore.AddSync(&lumberjack.Logger{
+				Filename:   path,
+				MaxSize:    10, // megabytes
+				MaxBackups: 3,
+				MaxAge:     28,   // days
+				Compress:   true, // disabled by default
+			}))
+		}
 
 		encoderConfig := zap.NewProductionEncoderConfig()
 		encoderConfig.TimeKey = "timestamp"
@@ -29,7 +33,7 @@ func Init() {
 
 		core := zapcore.NewCore(
 			zapcore.NewJSONEncoder(encoderConfig),
-			zapcore.NewMultiWriteSyncer(zapcore.AddSync(writeSyncer), zapcore.AddSync(zapcore.Lock(os.Stdout))),
+			zapcore.NewMultiWriteSyncer(outputs...),
 			zap.InfoLevel,
 		)
 
