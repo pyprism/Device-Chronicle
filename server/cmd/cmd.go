@@ -12,14 +12,14 @@ var RootCmd = &cobra.Command{
 	Use:   "device-chronicle",
 	Short: "device-chronicle is a tool to store and display device metrics",
 	Long:  `device-chronicle is a tool to store and display device metrics`,
-	Run: func(cmd *cobra.Command, args []string) {
-		// Do Stuff Here
-	},
 }
 
 func Execute() {
 	if err := RootCmd.Execute(); err != nil {
-		logger.Logger.Error("Execution error:", zap.Error(err))
+		// Cobra has printed the error. Only "server" sets the logger up.
+		if logger.Logger != nil {
+			logger.Logger.Error("Execution error:", zap.Error(err))
+		}
 		os.Exit(1)
 	}
 }
