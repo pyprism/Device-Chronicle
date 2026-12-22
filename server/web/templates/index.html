@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Device Chronicle</title>
+    <script>try{var t=localStorage.getItem('dc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+    <link rel="stylesheet" href="/static/app.css">
+    <link rel="icon" type="image/png" href="/static/images/favicon.png">
+</head>
+<body>
+<header class="topbar">
+    <a class="brand" href="/"><img src="/static/images/logo.png" alt=""> Device Chronicle</a>
+    <span class="spacer"></span>
+    <button id="settings" class="btn" type="button">History: <span id="retention" class="num">–</span></button>
+    <span id="themeSlot"></span>
+</header>
+<main class="page">
+    <div class="toolbar">
+        <h1>Devices</h1>
+        <span id="chips" class="toolbar"></span>
+        <span class="spacer"></span>
+        <input id="search" type="search" placeholder="Search devices" aria-label="Search devices">
+        <select id="sort" aria-label="Sort devices">
+            <option value="name">Name</option>
+            <option value="status">Online first</option>
+            <option value="cpu">CPU, highest first</option>
+            <option value="memory">Memory, highest first</option>
+        </select>
+    </div>
+    <div id="error" class="banner error" hidden>Cannot reach the server. Showing the last values.</div>
+    <div id="devices" class="grid"></div>
+    <div id="empty" class="empty" hidden>
+        <h2>No devices yet</h2>
+        <p>Install the Device Chronicle client on a machine and point it at this server.</p>
+    </div>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/index.js"></script>
+</body>
+</html>
