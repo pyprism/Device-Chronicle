@@ -1,0 +1,24 @@
+[Unit]
+Description=Device Chronicle server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Defaults. The environment file below overrides them.
+Environment=DATA_DIR=/var/lib/device-chronicle
+Environment=LOG_FILE=
+EnvironmentFile=-/etc/device-chronicle/env
+ExecStart=/usr/local/bin/device-chronicle server
+Restart=on-failure
+RestartSec=5
+
+# Runs as a throwaway user that can only write /var/lib/device-chronicle.
+DynamicUser=yes
+StateDirectory=device-chronicle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
