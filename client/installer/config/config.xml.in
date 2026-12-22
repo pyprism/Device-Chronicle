@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Installer>
+    <Name>Device Chronicle</Name>
+    <Version>@VERSION@</Version>
+    <Title>Device Chronicle</Title>
+    <Publisher>pyprism</Publisher>
+    <StartMenuDir>Device Chronicle</StartMenuDir>
+    <TargetDir>@HomeDir@/DeviceChronicle</TargetDir>
+    <MaintenanceToolName>maintenancetool</MaintenanceToolName>
+    <AllowNonAsciiCharacters>true</AllowNonAsciiCharacters>
+</Installer>
