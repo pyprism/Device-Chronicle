@@ -1,204 +1,201 @@
 package controllers
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"device-chronicle-server/hub"
+
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"go.uber.org/zap"
-	"net/http"
-	"sync"
-	"time"
 )
 
-type Option func(*WebSocketServer)
+const (
+	maxFrame  = 256 << 10
+	writeWait = 10 * time.Second
+)
 
-// WebSocket upgrader
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
+var deviceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// Server serves the dashboard, the agent and viewer WebSockets and the REST API.
+type Server struct {
+	hub            *hub.Hub
+	logger         *zap.Logger
+	allowedOrigins []string
+	pongWait       time.Duration
+	upgrader       websocket.Upgrader
+}
+
+// NewServer creates a server. allowedOrigins lists extra browser origins that
+// are accepted besides the server's own host.
+func NewServer(h *hub.Hub, logger *zap.Logger, allowedOrigins []string) *Server {
+	s := &Server{hub: h, logger: logger, allowedOrigins: allowedOrigins, pongWait: 30 * time.Second}
+	s.upgrader = websocket.Upgrader{CheckOrigin: s.originAllowed}
+	return s
+}
+
+// originAllowed accepts non-browser clients (no Origin header), same-host pages
+// and configured origins. It stops other websites from using a LAN browser to
+// reach this server; it is not authentication.
+func (s *Server) originAllowed(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" || slices.Contains(s.allowedOrigins, origin) {
 		return true
-	},
+	}
+	u, err := url.Parse(origin)
+	return err == nil && strings.EqualFold(u.Host, r.Host)
 }
 
-// WebSocketServer Store active clients and WebSocket connections for analytics
-type WebSocketServer struct {
-	clients       map[string][]*websocket.Conn
-	analyticsConn map[string][]*websocket.Conn
-	mu            sync.RWMutex // Add mutex for thread safety
-	logger        *zap.Logger
+func validName(name string) bool {
+	return utf8.RuneCountInString(name) <= 64 && strings.TrimSpace(name) != ""
 }
 
-func WithLogger(logger *zap.Logger) Option {
-	return func(ws *WebSocketServer) {
-		ws.logger = logger
-	}
+func reject(conn *websocket.Conn, reason string) {
+	_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+	_ = conn.WriteJSON(gin.H{"type": "error", "reason": reason})
 }
 
-func NewWebSocketServer(opts ...Option) *WebSocketServer {
-	ws := &WebSocketServer{
-		clients:       make(map[string][]*websocket.Conn),
-		analyticsConn: make(map[string][]*websocket.Conn),
-	}
-
-	// Apply options
-	for _, opt := range opts {
-		opt(ws)
-	}
-
-	// Set default logger if none provided
-	if ws.logger == nil {
-		ws.logger, _ = zap.NewProduction()
-	}
-
-	return ws
-}
-
-// HandleClient Handle client WebSocket connection on /ws
-func (s *WebSocketServer) HandleClient(c *gin.Context) {
-	clientID := c.Query("client_id")
-	if clientID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "client_id is required"})
-		return
-	}
-
-	// Upgrade to WebSocket
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
-	if err != nil {
-		s.logger.Error("WebSocket upgrade failed:", zap.Error(err))
-		return
-	}
-	defer conn.Close()
-
-	// Store connection
-	s.mu.Lock()
-	s.clients[clientID] = append(s.clients[clientID], conn)
-	s.mu.Unlock()
-
-	s.logger.Info("Client connected", zap.String("clientID", clientID))
-
-	// Read messages from client
-	for {
-		_, msg, err := conn.ReadMessage()
-		if err != nil {
-			s.logger.Info("Client disconnected", zap.String("clientID", clientID), zap.Error(err))
-			break
-		}
-		//s.logger.Info("Received from client", zap.String("clientID", clientID), zap.String("message", string(msg)))
-
-		// Forward message to analytics WebSocket if connected
-		s.mu.RLock()
-		if analyticsConns, ok := s.analyticsConn[clientID]; ok {
-			for _, analyticsConn := range analyticsConns {
-				if err := analyticsConn.WriteMessage(websocket.TextMessage, msg); err != nil {
-					s.logger.Error("Failed to forward message to analytics", zap.String("clientID", clientID), zap.Error(err))
+// keepAlive sets the read deadline and pings until done is closed.
+func (s *Server) keepAlive(conn *websocket.Conn, done <-chan struct{}) {
+	_ = conn.SetReadDeadline(time.Now().Add(s.pongWait))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(s.pongWait))
+	})
+	go func() {
+		ticker := time.NewTicker(s.pongWait / 3)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				// WriteControl may run concurrently with other writes.
+				if conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)) != nil {
+					return
 				}
 			}
 		}
-		s.mu.RUnlock()
-	}
-
-	// Remove client when disconnected
-	s.mu.Lock()
-	connections := s.clients[clientID]
-	for i, c := range connections {
-		if c == conn { // Fixed variable shadowing bug
-			connections = append(connections[:i], connections[i+1:]...)
-			break
-		}
-	}
-	if len(connections) == 0 {
-		delete(s.clients, clientID)
-	} else {
-		s.clients[clientID] = connections // Update the connections list
-	}
-	s.mu.Unlock()
+	}()
 }
 
-// ServeAnalyticsPage Serve analytics HTML page
-func (s *WebSocketServer) ServeAnalyticsPage(c *gin.Context) {
-	clientID := c.Param("client_id")
-
-	// Get list of all connected clients for the dropdown
-	s.mu.RLock()
-	clientIDs := make([]string, 0, len(s.clients))
-	for client := range s.clients {
-		clientIDs = append(clientIDs, client)
-	}
-	s.mu.RUnlock()
-
-	version := time.Now().Unix()
-
-	c.HTML(http.StatusOK, "analytics.html", gin.H{
-		"client_id": clientID,
-		"clients":   clientIDs,
-		"version":   version, // to bypass cdn cache for custom.js
-	})
-}
-
-// HandleAnalytics Handle WebSocket for analytics
-func (s *WebSocketServer) HandleAnalytics(c *gin.Context) {
-	clientID := c.Param("client_id")
-
-	// Check if client is connected
-	s.mu.RLock()
-	_, exists := s.clients[clientID]
-	s.mu.RUnlock()
-
-	if !exists {
-		c.AbortWithStatus(http.StatusBadRequest)
-		return
-	}
-
-	// Only upgrade to WebSocket if client exists
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+// HandleAgent handles an agent connection on /ws.
+func (s *Server) HandleAgent(c *gin.Context) {
+	conn, err := s.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
+		s.logger.Warn("agent upgrade failed", zap.Error(err))
 		return
 	}
 	defer conn.Close()
+	conn.SetReadLimit(maxFrame)
 
-	// Store connection for analytics
-	s.mu.Lock()
-	s.analyticsConn[clientID] = append(s.analyticsConn[clientID], conn)
-	s.mu.Unlock()
+	done := make(chan struct{})
+	defer close(done)
+	s.keepAlive(conn, done)
 
-	s.logger.Info("Analytics client connected", zap.String("clientID", clientID))
+	var hello hub.Hello
+	if err := conn.ReadJSON(&hello); err != nil {
+		reject(conn, "expected a hello message")
+		return
+	}
+	switch {
+	case hello.Type != "hello":
+		reject(conn, "expected a hello message")
+		return
+	case hello.Protocol != hub.ProtocolVersion:
+		reject(conn, "unsupported protocol version")
+		return
+	case !deviceIDPattern.MatchString(hello.DeviceID):
+		reject(conn, "invalid device_id")
+		return
+	case !validName(hello.Name):
+		reject(conn, "invalid name")
+		return
+	}
 
-	// Keep the connection open
+	session := &hub.Session{Close: func() { _ = conn.Close() }}
+	if err := s.hub.Connect(hello, session); err != nil {
+		reject(conn, err.Error())
+		return
+	}
+	defer s.hub.Disconnect(hello.DeviceID, session)
+	s.logger.Info("agent connected", zap.String("device", hello.DeviceID), zap.String("name", hello.Name))
+
 	for {
-		_, _, err := conn.ReadMessage()
+		_, data, err := conn.ReadMessage()
 		if err != nil {
-			s.logger.Info("Analytics disconnected", zap.String("clientID", clientID), zap.Error(err))
-			break
+			s.logger.Info("agent disconnected", zap.String("device", hello.DeviceID), zap.Error(err))
+			return
 		}
-	}
+		_ = conn.SetReadDeadline(time.Now().Add(s.pongWait))
 
-	// Remove connection on disconnect
-	s.mu.Lock()
-	connections := s.analyticsConn[clientID]
-	for i, c := range connections {
-		if c == conn {
-			connections = append(connections[:i], connections[i+1:]...)
-			break
+		var head struct {
+			Type string `json:"type"`
+			TS   int64  `json:"ts"`
 		}
+		var compact bytes.Buffer
+		if json.Unmarshal(data, &head) != nil || head.Type != "sample" || head.TS <= 0 ||
+			json.Compact(&compact, data) != nil {
+			s.logger.Warn("dropped invalid sample", zap.String("device", hello.DeviceID))
+			continue
+		}
+		s.hub.Publish(hello.DeviceID, session, compact.Bytes())
 	}
-
-	// If there are no more connections for this client, remove it from the map
-	if len(connections) == 0 {
-		delete(s.analyticsConn, clientID)
-	} else {
-		s.analyticsConn[clientID] = connections
-	}
-	s.mu.Unlock()
 }
 
-// ListClients API to list all connected clients
-func (s *WebSocketServer) ListClients(c *gin.Context) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	clientIDs := []string{}
-	for clientID := range s.clients {
-		clientIDs = append(clientIDs, clientID)
+// HandleDashboard streams one device to a browser on /ws/dashboard/:id.
+func (s *Server) HandleDashboard(c *gin.Context) {
+	viewer, snapshot, err := s.hub.Subscribe(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		return
 	}
+	defer s.hub.Unsubscribe(viewer)
 
-	c.JSON(http.StatusOK, gin.H{"clients": clientIDs})
+	conn, err := s.upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		s.logger.Warn("dashboard upgrade failed", zap.Error(err))
+		return
+	}
+	defer conn.Close()
+	conn.SetReadLimit(1024)
+
+	done := make(chan struct{})
+	pings := make(chan struct{})
+	defer close(pings)
+	s.keepAlive(conn, pings)
+	go func() {
+		defer close(done)
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+
+	// This goroutine is the only writer of data frames on conn.
+	write := func(msg []byte) bool {
+		_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+		return conn.WriteMessage(websocket.TextMessage, msg) == nil
+	}
+	if !write(snapshot) {
+		return
+	}
+	for {
+		select {
+		case <-done:
+			return
+		case msg := <-viewer.C:
+			if !write(msg) {
+				return
+			}
+		}
+	}
 }
