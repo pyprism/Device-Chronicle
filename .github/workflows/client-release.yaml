@@ -52,6 +52,9 @@ jobs:
           host: ${{ matrix.host }}
           arch: ${{ matrix.arch }}
           modules: qtwebsockets
+          # aqtinstall 3.3.0 cannot find Qt 6.11+ for Windows. Drop this pin once a
+          # newer release is out.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
           tools: ${{ matrix.tools }}
           cache: true
       - name: Set up MSVC

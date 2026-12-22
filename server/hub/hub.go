@@ -363,16 +363,23 @@ func (h *Hub) Remove(id string) error {
 		h.mu.Unlock()
 		return ErrNotFound
 	}
-	delete(h.devices, id)
+	previous, had := h.settings.Names[id]
 	delete(h.settings.Names, id)
+	if err := h.saveLocked(); err != nil {
+		if had {
+			h.settings.Names[id] = previous
+		}
+		h.mu.Unlock()
+		return err
+	}
+	delete(h.devices, id)
 	h.sendLocked(id, []byte(`{"type":"removed"}`))
-	err := h.saveLocked()
 	session := d.session
 	h.mu.Unlock()
 	if session != nil {
 		session.Close()
 	}
-	return err
+	return nil
 }
 
 // Settings returns the current retention.

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -141,4 +142,35 @@ func TestDeviceListCarriesLatestSampleOfOnlineDevices(t *testing.T) {
 	view := h.viewLocked("a", h.devices["a"])
 	h.mu.Unlock()
 	assert.Empty(t, view.Latest)
+}
+
+func TestRemove(t *testing.T) {
+	dir := t.TempDir()
+	h, err := New(filepath.Join(dir, "settings.json"))
+	require.NoError(t, err)
+	closed := false
+	require.NoError(t, h.Connect(Hello{DeviceID: "a", Name: "a"}, &Session{Close: func() { closed = true }}))
+	_, err = h.Rename("a", "Desk")
+	require.NoError(t, err)
+	v, _, err := h.Subscribe("a")
+	require.NoError(t, err)
+
+	// A regular file where a directory is expected makes every save fail.
+	blocker := filepath.Join(dir, "blocker")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o644))
+	good := h.path
+	h.path = filepath.Join(blocker, "settings.json")
+
+	require.Error(t, h.Remove("a"))
+	require.Len(t, h.Devices(), 1)
+	assert.Equal(t, "Desk", h.Devices()[0].Name)
+	assert.False(t, closed)
+	assert.Empty(t, v.C)
+
+	h.path = good
+	require.NoError(t, h.Remove("a"))
+	assert.Empty(t, h.Devices())
+	assert.True(t, closed)
+	require.Len(t, v.C, 1)
+	assert.JSONEq(t, `{"type":"removed"}`, string(<-v.C))
 }
