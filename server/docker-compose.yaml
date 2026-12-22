@@ -7,8 +7,11 @@ services:
       args:
         - TZ=${TIMEZONE}
     ports:
-      - "127.0.0.1:${SERVER_PORT}:${SERVER_PORT}"
+      - "${BIND_ADDR:-0.0.0.0}:${SERVER_PORT:-8000}:${SERVER_PORT:-8000}"
     volumes:
       - .:/app
     env_file:
       - .env
+    environment:
+      # BIND_ADDR limits the published host port below, not the container.
+      - BIND_ADDR=0.0.0.0
