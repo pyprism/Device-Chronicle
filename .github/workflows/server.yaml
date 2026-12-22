@@ -1,30 +1,58 @@
 name: Server
 
-on: [push]
+on: [push, pull_request]
 
 permissions:
   contents: read
 
 jobs:
-  build:
-
+  test:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        go-version: [ '1.24.x' ]
-
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Go ${{ matrix.go-version }}
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
-          go-version: ${{ matrix.go-version }}
+          go-version: '1.27.x'
+          check-latest: true
           cache-dependency-path: server/go.sum
-      - name: Display Go version
-        run: go version
+      - name: Vet and test
+        working-directory: server
+        run: |
+          go vet ./...
+          go test --race -v ./...
 
-      - name: Install dependencies
-        run: cd server && go get .
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image
+        run: docker build -f server/Dockerfile.production server
 
-      - name: Run test
-        run: cd server && go test --race -v ./...
+  # The install script and unit on a real systemd machine.
+  systemd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+          cache-dependency-path: server/go.sum
+      - name: Build and install
+        working-directory: server
+        run: |
+          CGO_ENABLED=0 go build -o device-chronicle .
+          cp deploy/env.example deploy/device-chronicle.service deploy/install.sh "$RUNNER_TEMP/"
+          cp device-chronicle "$RUNNER_TEMP/"
+          sudo "$RUNNER_TEMP/install.sh"
+      - name: Serve, save settings, restart
+        run: |
+          url=http://127.0.0.1:8000
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS $url/healthz
+          curl -fsS -o /dev/null $url/static/libs/echarts.min.js
+          curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"retention_seconds":120}' $url/api/v1/settings
+          sudo systemctl restart device-chronicle
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS $url/api/v1/settings | grep 120
+      - name: Show the service log
+        if: failure()
+        run: sudo journalctl -u device-chronicle --no-pager
