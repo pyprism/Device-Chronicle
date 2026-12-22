@@ -1,10 +1,14 @@
 version: 2
 updates:
   - package-ecosystem: "gomod"
-    directories: ["client/", "server/"]
+    directories: ["server/"]
     schedule:
       interval: "daily"
   - package-ecosystem: "docker"
     directories: ["server/"]
     schedule:
       interval: "daily"
+  - package-ecosystem: "github-actions"
+    directories: ["/"]
+    schedule:
+      interval: "weekly"
