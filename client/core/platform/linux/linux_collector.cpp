@@ -158,17 +158,22 @@ static bool parseProcIo(const QByteArray &io, quint64 &readBytes, quint64 &write
     return haveRead && haveWrite;
 }
 
+quint64 LinuxCollector::pageSize()
+{
+#ifdef Q_OS_UNIX
+    return quint64(sysconf(_SC_PAGESIZE));
+#else
+    return 4096; // this file also builds on Windows, for the tests
+#endif
+}
+
 void LinuxCollector::readProcesses(Sample &s)
 {
     if (!m_processIo && !m_processUsage)
         return;
     // USER_HZ is 100 on every Linux platform in practice.
     constexpr quint64 microsPerTick = 10000;
-#ifdef Q_OS_UNIX
-    const quint64 pageSize = quint64(sysconf(_SC_PAGESIZE));
-#else
-    const quint64 pageSize = 4096; // this file also builds on Windows, for the tests
-#endif
+    const quint64 page = pageSize();
     QList<ProcessCounter> counters;
     int deniedIo = 0;
     const QStringList entries = QDir(m_root + "/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot);
@@ -185,7 +190,7 @@ void LinuxCollector::readProcesses(Sample &s)
         c.name = stat.name;
         c.startKey = stat.startTicks;
         c.cpuMicros = stat.cpuTicks * microsPerTick;
-        c.memoryBytes = stat.residentPages * pageSize;
+        c.memoryBytes = stat.residentPages * page;
         // Readable only for this user's processes, unless the agent runs as root.
         c.hasIo = m_processIo && parseProcIo(read("/proc/" + entry + "/io"), c.readBytes, c.writeBytes);
         if (m_processIo && !c.hasIo)

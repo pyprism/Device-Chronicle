@@ -17,6 +17,9 @@ public:
 
     explicit LinuxCollector(QString root = {}, CapacityReader capacity = {}, Clock clock = {});
 
+    // Unit of the resident size in /proc/<pid>/stat.
+    static quint64 pageSize();
+
     Sample collect() override;
     QJsonObject hardware() override;
     void setProcessScan(bool io, bool usage) override { m_processIo = io; m_processUsage = usage; }

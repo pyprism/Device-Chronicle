@@ -4,8 +4,6 @@
 #include <QTemporaryDir>
 #include <QTest>
 
-#include <unistd.h>
-
 using namespace chronicle;
 
 namespace {
@@ -253,7 +251,7 @@ private slots:
         QCOMPARE(s.processUsage.size(), 2);
         QCOMPARE(s.processUsage[0].name, QString("busy"));
         QCOMPARE(*s.processUsage[0].cpuPercent, 50.0);
-        const double page = double(sysconf(_SC_PAGESIZE));
+        const double page = double(LinuxCollector::pageSize());
         QCOMPARE(s.processUsage[0].memoryBytes, 100 * page);
         QCOMPARE(s.processUsage[1].name, QString("big (x)"));
         QCOMPARE(s.processUsage[1].memoryBytes, 5000 * page);
