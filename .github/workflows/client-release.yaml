@@ -101,7 +101,8 @@ jobs:
           dpkg-deb --info "$deb"
           # The two packages conflict, so the desktop one has to go first.
           sudo apt-get remove -y device-chronicle
-          sudo apt-get install -y "$deb"
+          # The ./ makes apt read a file; without it "client/dist/..." is taken as package/release.
+          sudo apt-get install -y "./$deb"
           agent=/opt/device-chronicle-agent/bin/chronicle-agent
           env -u LD_LIBRARY_PATH "$agent" --version | grep -F "$VERSION"
           # No display libraries: the package must not carry or need Qt's GUI parts.
