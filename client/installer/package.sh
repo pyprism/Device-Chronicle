@@ -116,12 +116,16 @@ linux_packages() {
     # Qt comes with the package; these are what the xcb platform plugin needs from the system.
     local deb_deps=(libc6 libgl1 libegl1 libfontconfig1 libfreetype6 libglib2.0-0 libdbus-1-3 libxkbcommon0
         libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
-        libxcb-shape0 libxcb-xkb1 libxcb-xinerama0)
+        libxcb-shape0 libxcb-xkb1 libxcb-xinerama0
+        libbrotli1 libgssapi-krb5-2)
     local rpm_deps=(mesa-libGL mesa-libEGL fontconfig freetype glib2 dbus-libs libxkbcommon libxkbcommon-x11
-        xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil)
+        xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil
+        libbrotli krb5-libs)
     # The agent needs no display libraries. libssl is loaded at run time for https and wss.
-    local agent_deb_deps=(libc6 libstdc++6 libgcc-s1 libglib2.0-0 libssl3 zlib1g libzstd1)
-    local agent_rpm_deps=(glibc libstdc++ libgcc glib2 openssl-libs zlib libzstd systemd)
+    local agent_deb_deps=(libc6 libstdc++6 libgcc-s1 libglib2.0-0 libssl3 zlib1g libzstd1
+        libbrotli1 libgssapi-krb5-2)
+    local agent_rpm_deps=(glibc libstdc++ libgcc glib2 openssl-libs zlib libzstd
+        libbrotli krb5-libs systemd)
 
     local deb_version=$numeric rpm_iteration=1 dep
     if [[ -n $prerelease ]]; then

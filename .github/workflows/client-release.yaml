@@ -107,13 +107,25 @@ jobs:
           env -u LD_LIBRARY_PATH "$agent" --version | grep -F "$VERSION"
           # No display libraries: the package must not carry or need Qt's GUI parts.
           test ! -e /opt/device-chronicle-agent/lib/libQt6Widgets.so.6
-          # Every library the agent takes from the system must be owned by a declared dependency.
+          # Every library the package's own files link to must be owned by a declared
+          # dependency. What those libraries need in turn is the distribution's business.
           depends=$(dpkg-deb -f "$deb" Depends | tr ',' '\n' | sed -E 's/^ *//; s/[ (].*//')
-          while read -r library; do
-            owner=$(dpkg -S "$(realpath "$library")" | head -1 | cut -d: -f1)
+          needed=$(find /opt/device-chronicle-agent -type f \( -name chronicle-agent -o -name '*.so*' \) \
+            -exec readelf -d {} + | sed -nE 's/.*\(NEEDED\).*\[(.*)\]/\1/p' | sort -u)
+          resolved=$(env -u LD_LIBRARY_PATH ldd "$agent")
+          missing=0
+          for name in $needed; do
+            # Nothing to check for a bundled library or the dynamic loader.
+            library=$(awk -v name="$name" '$1 == name && $3 !~ /^\/opt\// { print $3 }' <<<"$resolved")
+            [[ -n $library ]] || continue
+            real=$(realpath "$library")
+            # With a merged /usr, dpkg may know the file by its /lib or its /usr/lib path.
+            owner=$(dpkg -S "$real" "${real#/usr}" 2>/dev/null | head -1 | cut -d: -f1)
+            owner=${owner%t64}   # Ubuntu 24.04 renamed packages; the old name is still provided
             echo "$library -> $owner"
-            grep -qx "$owner" <<<"$depends" || { echo "::error::$owner is needed but not in Depends"; exit 1; }
-          done < <(env -u LD_LIBRARY_PATH ldd "$agent" | awk '$3 ~ /^\// && $3 !~ /^\/opt\// { print $3 }')
+            grep -qx "$owner" <<<"$depends" || { echo "::error::$name is from '$owner', which is not in Depends"; missing=1; }
+          done
+          [[ $missing == 0 ]]
           # Set it up the way the README says, then run it as the service.
           sudo chronicle-agentctl --set server_url=http://127.0.0.1:9 --set device_name=ci
           sudo chronicle-agentctl --show-config | grep '"device_name": "ci"'
@@ -122,11 +134,11 @@ jobs:
           sleep 5
           systemctl is-active chronicle-agent || { sudo journalctl -u chronicle-agent --no-pager; exit 1; }
           sudo chronicle-agentctl --status | grep -F "$VERSION"
-          ps -o user= -C chronicle-agent | grep -x chronicle
+          pgrep -u chronicle -x chronicle-agent
           sudo systemctl stop chronicle-agent
           sudo apt-get remove -y device-chronicle-agent
           test ! -e /opt/device-chronicle-agent
-          test -f /etc/chronicle/agent.json   # the settings are kept
+          sudo test -f /etc/chronicle/agent.json   # the settings are kept
       - name: Show the service log
         if: failure() && runner.os == 'Linux'
         run: sudo journalctl -u chronicle-agent --no-pager || true

@@ -11,11 +11,12 @@ ExecStart=/opt/device-chronicle-agent/bin/chronicle-agent --config /etc/chronicl
 Restart=on-failure
 RestartSec=5
 
-# The agent only reads system files. It saves its settings, so /etc/chronicle stays writable.
+# The agent only reads system files. It saves its settings, so /etc/chronicle stays writable,
+# and /tmp holds the socket that `chronicle-agentctl --status` connects to.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/etc/chronicle
+ReadWritePaths=/etc/chronicle /tmp
 
 [Install]
 WantedBy=multi-user.target
