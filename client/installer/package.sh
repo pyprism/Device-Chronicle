@@ -52,7 +52,13 @@ macos_dmg() {
     mkdir -p "$stage"
     ditto "$app" "$stage/Device Chronicle.app"
     ln -s /Applications "$stage/Applications"
-    hdiutil create -volname "Device Chronicle $version" -srcfolder "$stage" -ov -format UDZO "$dist/$name.dmg"
+    # hdiutil now and then fails with "Resource busy" on CI runners, so try a few times.
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        hdiutil create -volname "Device Chronicle $version" -srcfolder "$stage" -ov -format UDZO "$dist/$name.dmg" && break
+        [[ $attempt -lt 5 ]] || exit 1
+        sleep $((attempt * 5))
+    done
 }
 
 # The agent alone, for machines without a screen: only the libraries it loads, so the
