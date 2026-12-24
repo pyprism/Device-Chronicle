@@ -54,6 +54,8 @@ add_executable(chronicle-gui gui/main.cpp gui/mainwindow.cpp)
 target_link_libraries(chronicle-gui PRIVATE chronicle-core Qt6::Widgets)
 
 if(WIN32)
+    # The icon of the program file: Start menu, taskbar and Explorer.
+    target_sources(chronicle-gui PRIVATE gui/chronicle.rc)
     set_target_properties(chronicle-agent chronicle-gui PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 

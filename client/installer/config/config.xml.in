@@ -7,5 +7,10 @@
     <StartMenuDir>Device Chronicle</StartMenuDir>
     <TargetDir>@HomeDir@/DeviceChronicle</TargetDir>
     <MaintenanceToolName>maintenancetool</MaintenanceToolName>
+    <ControlScript>controlscript.qs</ControlScript>
+    <InstallerApplicationIcon>chronicle</InstallerApplicationIcon>
+    <!-- Opening the app installs and starts the agent again, also after an upgrade. -->
+    <RunProgram>@TargetDir@/bin/chronicle-gui.exe</RunProgram>
+    <RunProgramDescription>Open Device Chronicle</RunProgramDescription>
     <AllowNonAsciiCharacters>true</AllowNonAsciiCharacters>
 </Installer>
