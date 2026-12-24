@@ -17,7 +17,7 @@ namespace {
     X(zesDeviceEnumMemoryModules) X(zesMemoryGetProperties) X(zesMemoryGetState) \
     X(zesDeviceEnumEngineGroups) X(zesEngineGetProperties) X(zesEngineGetActivity) \
     X(zesDeviceEnumTemperatureSensors) X(zesTemperatureGetProperties) X(zesTemperatureGetState) \
-    X(zesDeviceEnumPowerDomains) X(zesPowerGetEnergyCounter) \
+    X(zesDeviceEnumPowerDomains) X(zesPowerGetProperties) X(zesPowerGetEnergyCounter) \
     X(zesDeviceEnumFrequencyDomains) X(zesFrequencyGetProperties) X(zesFrequencyGetState) \
     X(zesDeviceEnumFans) X(zesFanGetState)
 
@@ -174,16 +174,49 @@ private:
         }
     }
 
+    // The order of the domains is up to the driver, so ask each what it covers.
+    zes_power_domain_t powerDomain(zes_pwr_handle_t handle, bool &onSubdevice)
+    {
+        zes_power_ext_properties_t ext{};
+        ext.stype = ZES_STRUCTURE_TYPE_POWER_EXT_PROPERTIES;
+        zes_power_properties_t props{};
+        props.stype = ZES_STRUCTURE_TYPE_POWER_PROPERTIES;
+        props.pNext = &ext;
+        if (zesPowerGetProperties_(handle, &props) != ZE_RESULT_SUCCESS)
+            return ZES_POWER_DOMAIN_UNKNOWN;
+        onSubdevice = props.onSubdevice;
+        return ext.domain;
+    }
+
     void readPower(zes_device_handle_t device, Gpu &g)
     {
-        const auto domains = enumerate<zes_pwr_handle_t>(zesDeviceEnumPowerDomains_, device);
+        int best = -1, bestRank = -1, index = 0;
         zes_power_energy_counter_t counter{};
-        // The first domain is the whole card.
-        if (domains.empty() || zesPowerGetEnergyCounter_(domains.front(), &counter) != ZE_RESULT_SUCCESS)
+        for (auto handle : enumerate<zes_pwr_handle_t>(zesDeviceEnumPowerDomains_, device)) {
+            bool onSubdevice = false;
+            const zes_power_domain_t domain = powerDomain(handle, onSubdevice);
+            const int rank = onSubdevice ? 0
+                : domain == ZES_POWER_DOMAIN_CARD ? 3
+                : domain == ZES_POWER_DOMAIN_PACKAGE ? 2 : 1;
+            zes_power_energy_counter_t read{};
+            // A domain that cannot be read must not hide one that can.
+            if (rank > bestRank && zesPowerGetEnergyCounter_(handle, &read) == ZE_RESULT_SUCCESS) {
+                best = index;
+                bestRank = rank;
+                counter = read;
+            }
+            ++index;
+        }
+        if (best < 0)
             return;
-        // Energy is in microjoules, so the rate is in microwatts.
-        if (const Value rate = m_energy.update(g.id, counter.energy, qint64(counter.timestamp)))
+        // Energy is in microjoules, so the rate is in microwatts. The key names
+        // the domain so that two counters are never subtracted from each other.
+        const QString key = g.id + '/' + QString::number(best);
+        if (const Value rate = m_energy.update(key, counter.energy, qint64(counter.timestamp))) {
             g.powerW = *rate / 1e6;
+            if (bestRank < 3 && !g.memoryShared.value_or(false))
+                g.notes.append(kPartialPowerNote);
+        }
     }
 
     void readFrequency(zes_device_handle_t device, Gpu &g)

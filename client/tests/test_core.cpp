@@ -255,6 +255,46 @@ private slots:
         QVERIFY(base[0].notes.isEmpty());
     }
 
+    void gpuMergeWindowsLevelZero()
+    {
+        Gpu dxgi;
+        dxgi.id = "luid_0x00000000_0x0000C13F";
+        dxgi.vendor = "intel";
+        dxgi.name = "Intel(R) Arc(TM) A750 Graphics";
+        dxgi.memoryShared = false;
+        dxgi.memoryTotal = 8491368448.0;
+        Gpu lib = dxgi;
+        lib.id = "0000:25:00.0";
+        lib.name = "Intel(R) Graphics [0x56a1]";
+        lib.powerW = 54;
+
+        QList<Gpu> base{dxgi};
+        mergeGpus(base, {lib});
+        QCOMPARE(base.size(), 1);
+        QCOMPARE(base[0].id, lib.id);
+        QCOMPARE(base[0].name, dxgi.name);
+        QCOMPARE(*base[0].powerW, 54.0);
+
+        // An integrated GPU beside the card does not make the pairing ambiguous.
+        Gpu integrated;
+        integrated.id = "luid_0x00000000_0x0000D000";
+        integrated.vendor = "intel";
+        integrated.name = "Intel(R) UHD Graphics";
+        integrated.memoryShared = true;
+        base = {integrated, dxgi};
+        mergeGpus(base, {lib});
+        QCOMPARE(base.size(), 2);
+        QCOMPARE(base[1].id, lib.id);
+
+        // Two identical cards cannot be told apart, so none is guessed.
+        Gpu second = lib;
+        second.id = "0000:26:00.0";
+        base = {dxgi, dxgi};
+        base[1].id = "luid_0x00000000_0x0000D001";
+        mergeGpus(base, {lib, second});
+        QCOMPARE(base.size(), 4);
+    }
+
     void serviceFiles()
     {
         const QString unit = service::systemdUnit("/opt/a b/agent", "/home/u/100%/c.json");

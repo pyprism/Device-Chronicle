@@ -78,7 +78,11 @@ struct Sample {
 QJsonObject toJson(const Gpu &gpu);
 QJsonObject toJson(const Sample &sample, qint64 timestampMs);
 
-// Adds what extra knows to base, matching devices by id or name. Load, engines and
+inline const QString kPartialPowerNote = QStringLiteral(
+    "the driver reports no whole-card power, so power may cover the GPU chip only");
+
+// Adds what extra knows to base, matching devices by id or name, else
+// by being the only possible pair of one vendor. Load, engines and
 // memory from extra replace base's; other fields only fill gaps.
 // Entries of extra without a match are appended.
 void mergeGpus(QList<Gpu> &base, const QList<Gpu> &extra);
