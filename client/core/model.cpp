@@ -1,6 +1,7 @@
 #include "model.h"
 
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QSet>
 #include <cmath>
 
@@ -147,39 +148,89 @@ QJsonObject toJson(const Sample &s, qint64 timestampMs)
     return o;
 }
 
+namespace {
+
+bool isPciAddress(const QString &id)
+{
+    static const QRegularExpression address("^[0-9a-f]{4,8}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]$",
+                                            QRegularExpression::CaseInsensitiveOption);
+    return address.match(id).hasMatch();
+}
+
+// Whether two entries with different ids and names can still be one card.
+bool couldBeSameGpu(const Gpu &a, const Gpu &b)
+{
+    if (a.vendor != b.vendor || (isPciAddress(a.id) && isPciAddress(b.id)))
+        return false;
+    if (a.memoryShared && b.memoryShared && *a.memoryShared != *b.memoryShared)
+        return false;
+    return !a.memoryTotal || !b.memoryTotal
+        || qAbs(*a.memoryTotal - *b.memoryTotal) <= 0.1 * qMax(*a.memoryTotal, *b.memoryTotal);
+}
+
+} // namespace
+
 void mergeGpus(QList<Gpu> &base, const QList<Gpu> &extra)
 {
-    QSet<int> used;
     const qsizetype originalCount = base.size();
-    for (const Gpu &e : extra) {
-        int match = -1;
-        for (int pass = 0; pass < 2 && match < 0; ++pass) {
-            for (int i = 0; i < originalCount; ++i) {
-                if (used.contains(i) || base[i].vendor != e.vendor)
+    QList<qsizetype> matches(extra.size(), -1); // index into base for each extra
+    QSet<qsizetype> used;
+    auto pair = [&](qsizetype e, qsizetype b) { matches[e] = b; used.insert(b); };
+
+    // By id, then by name.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (qsizetype e = 0; e < extra.size(); ++e) {
+            for (qsizetype i = 0; matches[e] < 0 && i < originalCount; ++i) {
+                if (used.contains(i) || base[i].vendor != extra[e].vendor)
                     continue;
-                const bool same = pass == 0 ? base[i].id.compare(e.id, Qt::CaseInsensitive) == 0
-                                            : base[i].name.compare(e.name, Qt::CaseInsensitive) == 0;
-                if (same) {
-                    match = i;
-                    break;
-                }
+                const QString &a = pass == 0 ? base[i].id : base[i].name;
+                const QString &b = pass == 0 ? extra[e].id : extra[e].name;
+                if (a.compare(b, Qt::CaseInsensitive) == 0)
+                    pair(e, i);
             }
         }
+    }
+    // Windows reports an adapter LUID and marketing name, Level Zero a PCI
+    // address and device number. Pair what is left only if there is no choice.
+    for (qsizetype e = 0; e < extra.size(); ++e) {
+        if (matches[e] >= 0)
+            continue;
+        QList<qsizetype> candidates;
+        for (qsizetype i = 0; i < originalCount; ++i) {
+            if (!used.contains(i) && couldBeSameGpu(base[i], extra[e]))
+                candidates.append(i);
+        }
+        if (candidates.size() != 1)
+            continue;
+        int rivals = 0;
+        for (qsizetype other = 0; other < extra.size(); ++other)
+            rivals += matches[other] < 0 && couldBeSameGpu(base[candidates.first()], extra[other]);
+        if (rivals == 1)
+            pair(e, candidates.first());
+    }
+
+    for (qsizetype index = 0; index < extra.size(); ++index) {
+        const Gpu &e = extra[index];
+        const qsizetype match = matches[index];
         if (match < 0) {
             base.append(e);
             continue;
         }
-        used.insert(match);
         Gpu &b = base[match];
         auto fill = [](Value &into, const Value &from) { if (!into) into = from; };
-        if (!e.name.isEmpty())
+        // Level Zero may know a card only as "Intel(R) Graphics [0x56a1]".
+        if (!e.name.isEmpty() && (b.name.isEmpty() || !e.name.contains("[0x")))
             b.name = e.name;
+        // A PCI address survives reboots; a Windows LUID does not.
+        if (isPciAddress(e.id))
+            b.id = e.id;
         // A vendor library sees every process, while the OS collector's load and
         // memory figures may not (Intel fdinfo): prefer the library's.
         auto prefer = [](Value &into, const Value &from) { if (from) into = from; };
         prefer(b.utilization, e.utilization);
         prefer(b.memoryUsed, e.memoryUsed);
         prefer(b.memoryTotal, e.memoryTotal);
+        const bool keptOwnPower = b.powerW.has_value();
         fill(b.powerW, e.powerW);
         fill(b.freqMhz, e.freqMhz);
         fill(b.fanRpm, e.fanRpm);
@@ -193,6 +244,10 @@ void mergeGpus(QList<Gpu> &base, const QList<Gpu> &extra)
         // The richer source replaced whatever the note was warning about.
         if (e.utilization && e.memoryUsed)
             b.notes = e.notes;
+        else
+            b.notes += e.notes;
+        if (keptOwnPower)
+            b.notes.removeAll(kPartialPowerNote);
     }
 }
 
