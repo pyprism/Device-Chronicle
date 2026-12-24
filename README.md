@@ -54,7 +54,7 @@ The server is one self-contained binary; the dashboard is built into it.
 **Linux with systemd.** Download `device-chronicle-server-<version>-linux-<arch>.tar.gz` (`amd64`, `arm64` or `armv7`) from the [releases page](https://github.com/pyprism/Device-Chronicle/releases), then:
 
 ```bash
-mkdir device-chronicle && tar -xzf device-chronicle-server-*.tar.gz -C device-chronicle
+mkdir device-chronicle && tar -xzf device-chronicle-server-*.tar.gz
 sudo device-chronicle/install.sh
 ```
 
