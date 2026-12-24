@@ -170,6 +170,7 @@ linux_packages() {
 windows_installer() {
     (cd "$data" && 7z a -bso0 "$dist/$name-portable.zip" .)
     sed "s/@VERSION@/$numeric/" "$client/installer/config/config.xml.in" > "$work/config/config.xml"
+    cp "$client/installer/config/controlscript.qs" "$client/gui/chronicle.ico" "$work/config/"
     sed -e "s/@VERSION@/$numeric/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/" \
         "$client/installer/packages/$id/meta/package.xml.in" > "$work/packages/$id/meta/package.xml"
     cp "$client/installer/packages/$id/meta/installscript.qs" "$work/packages/$id/meta/"
