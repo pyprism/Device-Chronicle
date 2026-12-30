@@ -3,7 +3,7 @@ module device-chronicle-server
 go 1.26.10
 
 require (
-	github.com/gin-contrib/gzip v1.2.11
+	github.com/gin-contrib/gzip v1.2.12
 	github.com/gin-contrib/zap v1.1.13
 	github.com/gin-gonic/gin v1.13.0
 	github.com/gorilla/websocket v1.5.3
