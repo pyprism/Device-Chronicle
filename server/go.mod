@@ -4,8 +4,8 @@ go 1.26.10
 
 require (
 	github.com/gin-contrib/gzip v1.2.11
-	github.com/gin-contrib/zap v1.1.12
-	github.com/gin-gonic/gin v1.12.0
+	github.com/gin-contrib/zap v1.1.13
+	github.com/gin-gonic/gin v1.13.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
